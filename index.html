@@ -1,0 +1,555 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Ascend Digital Factory — Workflow Mapper</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #0a0a0f; color: #e0e0e0; overflow: hidden; }
+  
+  #app { display: flex; height: 100vh; }
+  
+  /* Sidebar */
+  #sidebar { width: 320px; background: #12121a; border-right: 1px solid #2a2a3a; display: flex; flex-direction: column; overflow: hidden; }
+  #sidebar h2 { padding: 16px 20px; font-size: 14px; text-transform: uppercase; letter-spacing: 1px; color: #888; border-bottom: 1px solid #2a2a3a; }
+  
+  .node-palette { padding: 12px; display: flex; flex-direction: column; gap: 8px; overflow-y: auto; flex: 1; }
+  .palette-section { margin-bottom: 12px; }
+  .palette-section h3 { font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: #666; margin-bottom: 8px; padding: 0 4px; }
+  
+  .palette-item { padding: 10px 14px; border-radius: 8px; cursor: grab; font-size: 13px; font-weight: 500; display: flex; align-items: center; gap: 10px; transition: all 0.15s; border: 1px solid transparent; }
+  .palette-item:hover { transform: translateX(4px); border-color: rgba(255,255,255,0.1); }
+  .palette-item .icon { font-size: 18px; width: 28px; text-align: center; }
+  .palette-item.ai { background: rgba(99, 102, 241, 0.15); color: #a5b4fc; }
+  .palette-item.human { background: rgba(16, 185, 129, 0.15); color: #6ee7b7; }
+  .palette-item.hybrid { background: rgba(245, 158, 11, 0.15); color: #fcd34d; }
+  .palette-item.gate { background: rgba(239, 68, 68, 0.15); color: #fca5a5; }
+  .palette-item.station { background: rgba(168, 85, 247, 0.15); color: #c4b5fd; }
+  
+  /* Canvas */
+  #canvas-container { flex: 1; position: relative; overflow: hidden; }
+  #canvas { width: 100%; height: 100%; position: absolute; top: 0; left: 0; }
+  
+  /* Nodes on canvas */
+  .node { position: absolute; min-width: 200px; border-radius: 12px; padding: 0; cursor: move; user-select: none; box-shadow: 0 4px 20px rgba(0,0,0,0.4); transition: box-shadow 0.2s; }
+  .node:hover { box-shadow: 0 4px 30px rgba(0,0,0,0.6); }
+  .node.selected { outline: 2px solid #6366f1; outline-offset: 2px; }
+  .node-header { padding: 10px 14px; border-radius: 12px 12px 0 0; font-weight: 600; font-size: 13px; display: flex; align-items: center; gap: 8px; }
+  .node-body { padding: 12px 14px; background: #1a1a2e; border-radius: 0 0 12px 12px; font-size: 12px; }
+  .node-body .field { margin-bottom: 8px; }
+  .node-body .field-label { font-size: 10px; text-transform: uppercase; letter-spacing: 0.5px; color: #888; margin-bottom: 2px; }
+  .node-body .field-value { color: #ccc; font-size: 12px; line-height: 1.4; }
+  .node-body textarea, .node-body input { width: 100%; background: #0f0f1a; border: 1px solid #2a2a3a; color: #e0e0e0; border-radius: 4px; padding: 6px 8px; font-size: 11px; font-family: inherit; resize: vertical; }
+  .node-body textarea:focus, .node-body input:focus { outline: none; border-color: #6366f1; }
+  
+  .node.ai .node-header { background: #312e81; color: #a5b4fc; }
+  .node.human .node-header { background: #064e3b; color: #6ee7b7; }
+  .node.hybrid .node-header { background: #78350f; color: #fcd34d; }
+  .node.gate .node-header { background: #7f1d1d; color: #fca5a5; }
+  .node.station .node-header { background: #4c1d95; color: #c4b5fd; }
+  
+  /* Connection points */
+  .conn-point { width: 12px; height: 12px; border-radius: 50%; background: #6366f1; border: 2px solid #1a1a2e; position: absolute; cursor: crosshair; z-index: 10; }
+  .conn-point.out { bottom: -6px; left: 50%; transform: translateX(-50%); }
+  .conn-point.in { top: -6px; left: 50%; transform: translateX(-50%); }
+  
+  /* Delete button */
+  .node-delete { position: absolute; top: -8px; right: -8px; width: 20px; height: 20px; border-radius: 50%; background: #ef4444; color: white; border: none; cursor: pointer; font-size: 12px; display: none; align-items: center; justify-content: center; z-index: 20; }
+  .node:hover .node-delete { display: flex; }
+  
+  /* SVG connections */
+  #connections { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; z-index: 0; }
+  
+  /* Toolbar */
+  #toolbar { position: absolute; top: 16px; right: 16px; display: flex; gap: 8px; z-index: 100; }
+  #toolbar button { padding: 8px 16px; border-radius: 8px; border: 1px solid #2a2a3a; background: #1a1a2e; color: #e0e0e0; cursor: pointer; font-size: 12px; font-weight: 500; transition: all 0.15s; }
+  #toolbar button:hover { background: #2a2a3e; border-color: #6366f1; }
+  
+  /* Properties panel */
+  #properties { position: absolute; bottom: 16px; right: 16px; width: 340px; background: #12121a; border: 1px solid #2a2a3a; border-radius: 12px; padding: 16px; z-index: 100; display: none; }
+  #properties h3 { font-size: 13px; margin-bottom: 12px; color: #a5b4fc; }
+  #properties .prop-field { margin-bottom: 10px; }
+  #properties .prop-field label { display: block; font-size: 10px; text-transform: uppercase; letter-spacing: 0.5px; color: #888; margin-bottom: 4px; }
+  #properties .prop-field input, #properties .prop-field textarea, #properties .prop-field select { width: 100%; background: #0f0f1a; border: 1px solid #2a2a3a; color: #e0e0e0; border-radius: 6px; padding: 8px 10px; font-size: 12px; font-family: inherit; }
+  #properties .prop-field textarea { min-height: 60px; resize: vertical; }
+  
+  /* Zoom indicator */
+  #zoom-indicator { position: absolute; bottom: 16px; left: 336px; background: #1a1a2e; border: 1px solid #2a2a3a; border-radius: 8px; padding: 6px 12px; font-size: 11px; color: #888; z-index: 100; }
+  
+  /* Workflow selector */
+  #workflow-selector { padding: 12px 20px; border-bottom: 1px solid #2a2a3a; }
+  #workflow-selector select { width: 100%; background: #0f0f1a; border: 1px solid #2a2a3a; color: #e0e0e0; border-radius: 6px; padding: 8px; font-size: 12px; }
+  
+  /* Legend */
+  #legend { padding: 12px 20px; border-top: 1px solid #2a2a3a; display: flex; flex-wrap: wrap; gap: 10px; }
+  .legend-item { display: flex; align-items: center; gap: 6px; font-size: 11px; color: #888; }
+  .legend-dot { width: 10px; height: 10px; border-radius: 50%; }
+  .legend-dot.ai { background: #6366f1; }
+  .legend-dot.human { background: #10b981; }
+  .legend-dot.hybrid { background: #f59e0b; }
+  .legend-dot.gate { background: #ef4444; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="sidebar">
+    <h2>🏭 Digital Factory Mapper</h2>
+    <div id="workflow-selector">
+      <select id="workflow-select" onchange="loadWorkflow(this.value)">
+        <option value="">— Select Workflow —</option>
+        <option value="onboarding">New Client Onboarding</option>
+        <option value="campaign">Ad Campaign Creation</option>
+        <option value="content">Content Production</option>
+        <option value="reporting">Client Reporting</option>
+        <option value="finance">Financial Operations</option>
+        <option value="custom">Custom (Blank Canvas)</option>
+      </select>
+    </div>
+    <div class="node-palette">
+      <div class="palette-section">
+        <h3>🤖 AI Steps</h3>
+        <div class="palette-item ai" draggable="true" data-type="ai" data-template="ai-generic">
+          <span class="icon">🤖</span> AI Agent Step
+        </div>
+        <div class="palette-item ai" draggable="true" data-type="ai" data-template="ai-generate">
+          <span class="icon">✍️</span> AI Generate Content
+        </div>
+        <div class="palette-item ai" draggable="true" data-type="ai" data-template="ai-analyze">
+          <span class="icon">📊</span> AI Analyze Data
+        </div>
+        <div class="palette-item ai" draggable="true" data-type="ai" data-template="ai-audit">
+          <span class="icon">🔍</span> AI Audit / Review
+        </div>
+      </div>
+      <div class="palette-section">
+        <h3>👤 Human Steps</h3>
+        <div class="palette-item human" draggable="true" data-type="human" data-template="human-approve">
+          <span class="icon">✅</span> Human Approval Gate
+        </div>
+        <div class="palette-item human" draggable="true" data-type="human" data-template="human-create">
+          <span class="icon">🎨</span> Human Create
+        </div>
+        <div class="palette-item human" draggable="true" data-type="human" data-template="human-review">
+          <span class="icon">👁️</span> Human Review
+        </div>
+      </div>
+      <div class="palette-section">
+        <h3>⚡ Hybrid Steps</h3>
+        <div class="palette-item hybrid" draggable="true" data-type="hybrid" data-template="hybrid-generic">
+          <span class="icon">⚡</span> AI Draft → Human Edit
+        </div>
+      </div>
+      <div class="palette-section">
+        <h3>🚦 Control</h3>
+        <div class="palette-item gate" draggable="true" data-type="gate" data-template="quality-gate">
+          <span class="icon">🛡️</span> Quality Gate (Council)
+        </div>
+        <div class="palette-item gate" draggable="true" data-type="gate" data-template="escalation">
+          <span class="icon">⚠️</span> Escalation Point
+        </div>
+      </div>
+      <div class="palette-section">
+        <h3>📍 Stations</h3>
+        <div class="palette-item station" draggable="true" data-type="station" data-template="station-generic">
+          <span class="icon">📍</span> Station / Channel
+        </div>
+      </div>
+    </div>
+    <div id="legend">
+      <div class="legend-item"><div class="legend-dot ai"></div> AI Only</div>
+      <div class="legend-item"><div class="legend-dot human"></div> Human</div>
+      <div class="legend-item"><div class="legend-dot hybrid"></div> Hybrid</div>
+      <div class="legend-item"><div class="legend-dot gate"></div> Gate</div>
+    </div>
+  </div>
+  
+  <div id="canvas-container">
+    <svg id="connections"></svg>
+    <div id="canvas"></div>
+    <div id="toolbar">
+      <button onclick="exportWorkflow()">💾 Save JSON</button>
+      <button onclick="importWorkflow()">📂 Load JSON</button>
+      <button onclick="clearCanvas()">🗑️ Clear</button>
+      <button onclick="autoLayout()">📐 Auto Layout</button>
+      <button onclick="exportMarkdown()">📝 Export MD</button>
+    </div>
+    <div id="zoom-indicator">100%</div>
+    <div id="properties">
+      <h3 id="prop-title">Node Properties</h3>
+      <div class="prop-field">
+        <label>Name</label>
+        <input type="text" id="prop-name" onchange="updateNodeProp('name', this.value)">
+      </div>
+      <div class="prop-field">
+        <label>Owner (Human / AI Agent)</label>
+        <input type="text" id="prop-owner" onchange="updateNodeProp('owner', this.value)" placeholder="e.g., Sonny, Creative Head, Guilbert">
+      </div>
+      <div class="prop-field">
+        <label>Knowledge Base Needed</label>
+        <textarea id="prop-kb" onchange="updateNodeProp('knowledgeBase', this.value)" placeholder="What data/context does this step need?"></textarea>
+      </div>
+      <div class="prop-field">
+        <label>Prompt / Instructions</label>
+        <textarea id="prop-prompt" onchange="updateNodeProp('prompt', this.value)" placeholder="What prompt or instructions drive this step?"></textarea>
+      </div>
+      <div class="prop-field">
+        <label>Output</label>
+        <input type="text" id="prop-output" onchange="updateNodeProp('output', this.value)" placeholder="What does this step produce?">
+      </div>
+      <div class="prop-field">
+        <label>Notes</label>
+        <textarea id="prop-notes" onchange="updateNodeProp('notes', this.value)" placeholder="Additional notes..."></textarea>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+// State
+let nodes = [];
+let connections = [];
+let selectedNode = null;
+let draggingNode = null;
+let dragOffset = { x: 0, y: 0 };
+let connectingFrom = null;
+let nextId = 1;
+let panOffset = { x: 0, y: 0 };
+let zoom = 1;
+let isPanning = false;
+let panStart = { x: 0, y: 0 };
+
+const canvas = document.getElementById('canvas');
+const svgConnections = document.getElementById('connections');
+const container = document.getElementById('canvas-container');
+
+// Drag from palette
+document.querySelectorAll('.palette-item').forEach(item => {
+  item.addEventListener('dragstart', (e) => {
+    e.dataTransfer.setData('type', item.dataset.type);
+    e.dataTransfer.setData('template', item.dataset.template);
+    e.dataTransfer.setData('text', item.textContent.trim());
+  });
+});
+
+container.addEventListener('dragover', (e) => e.preventDefault());
+container.addEventListener('drop', (e) => {
+  e.preventDefault();
+  const type = e.dataTransfer.getData('type');
+  const template = e.dataTransfer.getData('template');
+  const text = e.dataTransfer.getData('text');
+  const rect = container.getBoundingClientRect();
+  const x = (e.clientX - rect.left - panOffset.x) / zoom;
+  const y = (e.clientY - rect.top - panOffset.y) / zoom;
+  createNode(type, template, text, x, y);
+});
+
+function createNode(type, template, name, x, y, props = {}) {
+  const id = 'node-' + (nextId++);
+  const node = {
+    id, type, template, name: props.name || name,
+    x, y,
+    owner: props.owner || '',
+    knowledgeBase: props.knowledgeBase || '',
+    prompt: props.prompt || '',
+    output: props.output || '',
+    notes: props.notes || ''
+  };
+  nodes.push(node);
+  renderNode(node);
+  return node;
+}
+
+function renderNode(node) {
+  const el = document.createElement('div');
+  el.className = `node ${node.type}`;
+  el.id = node.id;
+  el.style.left = node.x + 'px';
+  el.style.top = node.y + 'px';
+  el.style.transform = `scale(${zoom})`;
+  el.style.transformOrigin = 'top left';
+  
+  const typeLabels = { ai: '🤖 AI', human: '👤 Human', hybrid: '⚡ Hybrid', gate: '🛡️ Gate', station: '📍 Station' };
+  
+  el.innerHTML = `
+    <button class="node-delete" onclick="deleteNode('${node.id}')">&times;</button>
+    <div class="conn-point in" data-node="${node.id}" data-dir="in"></div>
+    <div class="node-header">${typeLabels[node.type]} — ${node.name}</div>
+    <div class="node-body">
+      ${node.owner ? `<div class="field"><div class="field-label">Owner</div><div class="field-value">${node.owner}</div></div>` : ''}
+      ${node.output ? `<div class="field"><div class="field-label">Output</div><div class="field-value">${node.output}</div></div>` : ''}
+      <div style="font-size:10px;color:#666;margin-top:4px;">Click to edit properties</div>
+    </div>
+    <div class="conn-point out" data-node="${node.id}" data-dir="out"></div>
+  `;
+  
+  // Node dragging
+  el.addEventListener('mousedown', (e) => {
+    if (e.target.classList.contains('conn-point') || e.target.classList.contains('node-delete')) return;
+    draggingNode = node;
+    dragOffset = { x: e.clientX - node.x * zoom - panOffset.x, y: e.clientY - node.y * zoom - panOffset.y };
+    selectNode(node);
+    e.stopPropagation();
+  });
+  
+  // Connection points
+  el.querySelectorAll('.conn-point').forEach(cp => {
+    cp.addEventListener('mousedown', (e) => {
+      e.stopPropagation();
+      if (cp.dataset.dir === 'out') {
+        connectingFrom = node.id;
+      }
+    });
+    cp.addEventListener('mouseup', (e) => {
+      e.stopPropagation();
+      if (connectingFrom && cp.dataset.dir === 'in' && connectingFrom !== node.id) {
+        const exists = connections.find(c => c.from === connectingFrom && c.to === node.id);
+        if (!exists) {
+          connections.push({ from: connectingFrom, to: node.id });
+          renderConnections();
+        }
+      }
+      connectingFrom = null;
+    });
+  });
+  
+  canvas.appendChild(el);
+}
+
+function selectNode(node) {
+  document.querySelectorAll('.node.selected').forEach(n => n.classList.remove('selected'));
+  selectedNode = node;
+  document.getElementById(node.id).classList.add('selected');
+  
+  const props = document.getElementById('properties');
+  props.style.display = 'block';
+  document.getElementById('prop-title').textContent = node.name;
+  document.getElementById('prop-name').value = node.name;
+  document.getElementById('prop-owner').value = node.owner;
+  document.getElementById('prop-kb').value = node.knowledgeBase;
+  document.getElementById('prop-prompt').value = node.prompt;
+  document.getElementById('prop-output').value = node.output;
+  document.getElementById('prop-notes').value = node.notes;
+}
+
+function updateNodeProp(prop, value) {
+  if (!selectedNode) return;
+  selectedNode[prop] = value;
+  // Re-render the node
+  const el = document.getElementById(selectedNode.id);
+  if (el) { el.remove(); renderNode(selectedNode); document.getElementById(selectedNode.id).classList.add('selected'); }
+}
+
+function deleteNode(id) {
+  nodes = nodes.filter(n => n.id !== id);
+  connections = connections.filter(c => c.from !== id && c.to !== id);
+  document.getElementById(id)?.remove();
+  renderConnections();
+  if (selectedNode?.id === id) { selectedNode = null; document.getElementById('properties').style.display = 'none'; }
+}
+
+// Mouse events for canvas
+document.addEventListener('mousemove', (e) => {
+  if (draggingNode) {
+    draggingNode.x = (e.clientX - dragOffset.x - panOffset.x) / zoom;
+    draggingNode.y = (e.clientY - dragOffset.y - panOffset.y) / zoom;
+    const el = document.getElementById(draggingNode.id);
+    el.style.left = draggingNode.x + 'px';
+    el.style.top = draggingNode.y + 'px';
+    renderConnections();
+  }
+});
+
+document.addEventListener('mouseup', () => {
+  draggingNode = null;
+  connectingFrom = null;
+});
+
+// Canvas click to deselect
+container.addEventListener('mousedown', (e) => {
+  if (e.target === container || e.target === canvas || e.target === svgConnections) {
+    selectedNode = null;
+    document.querySelectorAll('.node.selected').forEach(n => n.classList.remove('selected'));
+    document.getElementById('properties').style.display = 'none';
+  }
+});
+
+function renderConnections() {
+  svgConnections.innerHTML = '';
+  connections.forEach(conn => {
+    const fromEl = document.getElementById(conn.from);
+    const toEl = document.getElementById(conn.to);
+    if (!fromEl || !toEl) return;
+    
+    const fromRect = fromEl.getBoundingClientRect();
+    const toRect = toEl.getBoundingClientRect();
+    const containerRect = container.getBoundingClientRect();
+    
+    const x1 = fromRect.left + fromRect.width / 2 - containerRect.left;
+    const y1 = fromRect.bottom - containerRect.top;
+    const x2 = toRect.left + toRect.width / 2 - containerRect.left;
+    const y2 = toRect.top - containerRect.top;
+    
+    const midY = (y1 + y2) / 2;
+    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    path.setAttribute('d', `M ${x1} ${y1} C ${x1} ${midY}, ${x2} ${midY}, ${x2} ${y2}`);
+    path.setAttribute('stroke', '#6366f1');
+    path.setAttribute('stroke-width', '2');
+    path.setAttribute('fill', 'none');
+    path.setAttribute('stroke-dasharray', '6 3');
+    path.setAttribute('opacity', '0.6');
+    
+    // Arrow
+    const arrow = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+    arrow.setAttribute('cx', x2);
+    arrow.setAttribute('cy', y2);
+    arrow.setAttribute('r', '4');
+    arrow.setAttribute('fill', '#6366f1');
+    
+    svgConnections.appendChild(path);
+    svgConnections.appendChild(arrow);
+  });
+}
+
+// Preset workflows
+const WORKFLOWS = {
+  onboarding: {
+    name: 'New Client Onboarding',
+    nodes: [
+      { type: 'human', template: 'human-create', name: 'Gabriel: Strategy Brief', x: 300, y: 50, props: { owner: 'Gabriel', knowledgeBase: 'Client brief, niche research, competitor data', prompt: 'Record Loom or write strategy doc: offer, target audience, brand voice, goals', output: 'Strategy brief / Loom recording' }},
+      { type: 'ai', template: 'ai-generic', name: 'Sonny: Create Client QMD', x: 300, y: 200, props: { owner: 'Sonny (AI)', knowledgeBase: 'Strategy brief, client niche templates from SuperMemory', prompt: 'Transcribe Loom, extract: core offer, target ROAS, brand voice, keywords, compliance constraints. Generate QMD from template.', output: 'Client QMD file (Active_Context.md)' }},
+      { type: 'ai', template: 'ai-audit', name: 'Sonny: Baseline Audit', x: 300, y: 350, props: { owner: 'Sonny (AI)', knowledgeBase: 'Client CRM access, Meta Ads API, historical data', prompt: 'Run Browser_Audit or API calls on client CRM/Ads Manager. Extract: current revenue, CPL, ROAS, active campaigns, pipeline status.', output: 'Baseline audit report → written to QMD' }},
+      { type: 'gate', template: 'quality-gate', name: 'Council: QMD Verification', x: 300, y: 500, props: { owner: 'Security Agent + Review Agent', knowledgeBase: 'Generated QMD, strategy brief, audit data', prompt: 'Verify QMD accuracy: does it match the strategy brief? Are numbers from audit correct? Any compliance red flags?', output: 'Verified QMD (or flagged corrections)' }},
+      { type: 'human', template: 'human-approve', name: 'Gabriel: Approve QMD', x: 300, y: 650, props: { owner: 'Gabriel', knowledgeBase: 'Verified QMD, strategy brief', prompt: 'Review QMD for accuracy. Approve or request changes.', output: 'Approved QMD → triggers production' }},
+    ],
+    connections: [
+      { from: 'node-1', to: 'node-2' },
+      { from: 'node-2', to: 'node-3' },
+      { from: 'node-3', to: 'node-4' },
+      { from: 'node-4', to: 'node-5' },
+    ]
+  },
+  campaign: {
+    name: 'Ad Campaign Creation (65+ scripts/week)',
+    nodes: [
+      { type: 'ai', template: 'ai-analyze', name: 'Sonny: CIE Report', x: 300, y: 50, props: { owner: 'Sonny (AI)', knowledgeBase: 'Meta Ads API data, last 7 days performance, QMD winning hooks', prompt: 'Analyze ad performance: which hooks won (ROAS/CTR), which lost. Generate 70/20/10 mix recommendation. Output CIE report.', output: 'CIE report with hook recommendations' }},
+      { type: 'human', template: 'human-review', name: 'Creative Head: Review CIE', x: 300, y: 200, props: { owner: 'Creative Head (Jimmy/Gabriel)', knowledgeBase: 'CIE report, client QMD, brand guidelines', prompt: 'Review AI recommendations. Approve direction or redirect. Set this week\'s creative strategy.', output: 'Approved creative direction' }},
+      { type: 'ai', template: 'ai-generate', name: 'Sonny: Generate 65+ Scripts', x: 300, y: 350, props: { owner: 'Sonny (AI)', knowledgeBase: 'QMD (brand voice, offers, hooks), CIE direction, SuperMemory (historical winning scripts)', prompt: 'Generate 65+ script variations using approved hooks. Tag each: angle, hook_type, claim_risk, persona, offer_variant. Follow 70/20/10 mix.', output: '65+ tagged script variations' }},
+      { type: 'gate', template: 'quality-gate', name: 'Council: Script QA', x: 300, y: 500, props: { owner: 'Review Agent (AI)', knowledgeBase: 'Generated scripts, QMD, platform policies, compliance rules', prompt: 'Review scripts for: brand compliance, platform policy violations, claim risk (medical/financial claims), semantic redundancy, QMD alignment. Flag issues.', output: 'QA report: approved scripts + flagged scripts' }},
+      { type: 'human', template: 'human-approve', name: 'Creative Head: Approve Batch', x: 300, y: 650, props: { owner: 'Creative Head', knowledgeBase: 'QA report, flagged scripts, full batch', prompt: 'Batch review: approve clean scripts, fix flagged ones, reject bad ones. 2x/day scheduled review sessions.', output: 'Approved script batch → Production' }},
+      { type: 'station', template: 'station-generic', name: '#production-line', x: 300, y: 800, props: { owner: 'Video Production Lead (Benjo/Kevin)', knowledgeBase: 'Approved scripts, Visual Profiles, tech specs from QMD', prompt: 'Render video assets per scripts + specs. Drop finished links to Drive.', output: '65+ finished videos ready for distribution' }},
+    ],
+    connections: [
+      { from: 'node-1', to: 'node-2' },
+      { from: 'node-2', to: 'node-3' },
+      { from: 'node-3', to: 'node-4' },
+      { from: 'node-4', to: 'node-5' },
+      { from: 'node-5', to: 'node-6' },
+    ]
+  }
+};
+
+function loadWorkflow(key) {
+  if (!key) return;
+  clearCanvas();
+  
+  if (key === 'custom') return;
+  
+  const wf = WORKFLOWS[key];
+  if (!wf) return;
+  
+  nextId = 1;
+  wf.nodes.forEach(n => {
+    createNode(n.type, n.template, n.name, n.x, n.y, n.props);
+  });
+  
+  // Connections need to use the generated IDs
+  connections = wf.connections.map(c => ({ from: c.from, to: c.to }));
+  setTimeout(renderConnections, 50);
+}
+
+function clearCanvas() {
+  nodes = [];
+  connections = [];
+  nextId = 1;
+  canvas.innerHTML = '';
+  svgConnections.innerHTML = '';
+  selectedNode = null;
+  document.getElementById('properties').style.display = 'none';
+}
+
+function exportWorkflow() {
+  const data = JSON.stringify({ nodes, connections }, null, 2);
+  const blob = new Blob([data], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = 'workflow.json'; a.click();
+  URL.revokeObjectURL(url);
+}
+
+function importWorkflow() {
+  const input = document.createElement('input');
+  input.type = 'file'; input.accept = '.json';
+  input.onchange = (e) => {
+    const file = e.target.files[0];
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      const data = JSON.parse(ev.target.result);
+      clearCanvas();
+      nextId = 1;
+      data.nodes.forEach(n => {
+        const node = createNode(n.type, n.template, n.name, n.x, n.y, { owner: n.owner, knowledgeBase: n.knowledgeBase, prompt: n.prompt, output: n.output, notes: n.notes });
+      });
+      connections = data.connections;
+      setTimeout(renderConnections, 50);
+    };
+    reader.readAsText(file);
+  };
+  input.click();
+}
+
+function exportMarkdown() {
+  let md = `# Workflow: ${document.getElementById('workflow-select').selectedOptions[0]?.text || 'Custom'}\n\n`;
+  md += `*Exported: ${new Date().toLocaleString()}*\n\n`;
+  
+  nodes.forEach((n, i) => {
+    const typeEmoji = { ai: '🤖', human: '👤', hybrid: '⚡', gate: '🛡️', station: '📍' };
+    md += `## Step ${i+1}: ${typeEmoji[n.type]} ${n.name}\n`;
+    md += `- **Type:** ${n.type.toUpperCase()}\n`;
+    if (n.owner) md += `- **Owner:** ${n.owner}\n`;
+    if (n.knowledgeBase) md += `- **Knowledge Base:** ${n.knowledgeBase}\n`;
+    if (n.prompt) md += `- **Prompt/Instructions:** ${n.prompt}\n`;
+    if (n.output) md += `- **Output:** ${n.output}\n`;
+    if (n.notes) md += `- **Notes:** ${n.notes}\n`;
+    md += `\n`;
+  });
+  
+  md += `## Connections\n`;
+  connections.forEach(c => {
+    const fromNode = nodes.find(n => n.id === c.from);
+    const toNode = nodes.find(n => n.id === c.to);
+    if (fromNode && toNode) md += `- ${fromNode.name} → ${toNode.name}\n`;
+  });
+  
+  const blob = new Blob([md], { type: 'text/markdown' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = 'workflow.md'; a.click();
+  URL.revokeObjectURL(url);
+}
+
+function autoLayout() {
+  const startX = 300;
+  let y = 50;
+  nodes.forEach(n => {
+    n.x = startX;
+    n.y = y;
+    y += 180;
+    const el = document.getElementById(n.id);
+    if (el) { el.style.left = n.x + 'px'; el.style.top = n.y + 'px'; }
+  });
+  renderConnections();
+}
+</script>
+</body>
+</html>
